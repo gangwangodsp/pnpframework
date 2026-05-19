@@ -1285,7 +1285,17 @@ namespace PnP.Framework.Modernization.Cache
         {
             var termCache = Store.GetAndInitialize<Dictionary<Guid, TermData>>(StoreOptions.GetKey(keyTermTransformatorCache));
 
-            var candidateTerms = termCache.Where(o => o.Value.TermLabel == termLabel || o.Value.TermPath == termPath);
+            var hasTermLabel = !string.IsNullOrEmpty(termLabel);
+            var hasTermPath = !string.IsNullOrEmpty(termPath);
+
+            if (!hasTermLabel && !hasTermPath)
+            {
+                return default;
+            }
+
+            var candidateTerms = termCache.Where(o =>
+                (hasTermLabel && string.Equals(o.Value.TermLabel, termLabel, StringComparison.InvariantCultureIgnoreCase)) ||
+                (hasTermPath && string.Equals(o.Value.TermPath, termPath, StringComparison.InvariantCultureIgnoreCase)));
             if (candidateTerms.Any())
             {
                 return candidateTerms.Select(o => o.Value).ToList();

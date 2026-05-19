@@ -1,7 +1,9 @@
-﻿using System;
+using System;
 using System.Linq;
 using Microsoft.SharePoint.Client;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PnP.Framework.Modernization.Cache;
+using PnP.Framework.Modernization.Entities;
 using PnP.Framework.Modernization.Publishing;
 using PnP.Framework.Modernization.Telemetry.Observers;
 using PnP.Framework.Modernization.Transform;
@@ -27,6 +29,99 @@ namespace PnP.Framework.Modernization.Tests.Transform.Mapping
         {
             FileManager fm = new FileManager();
             var mapping = fm.LoadTermMappingFile(@"..\..\Transform\Mapping\idontexist_sample.csv");
+        }
+
+        [TestMethod]
+        public void CachedTermsResolveCaseInsensitiveByLabelAndPath()
+        {
+            try
+            {
+                CacheManager.Instance.ClearAllCaches();
+
+                var termId = Guid.NewGuid();
+                SeedTermTransformatorCache(new TermData
+                {
+                    TermGuid = termId,
+                    TermLabel = "Modern Page",
+                    TermPath = "PnP|Katchup|PnPTransform|Online|Modern Page"
+                });
+
+                var labelResult = CacheManager.Instance.GetTransformTermCacheTermByName(null, termLabel: "modern page");
+                var pathResult = CacheManager.Instance.GetTransformTermCacheTermByName(null, termPath: "pnp|katchup|pnptransform|online|modern page");
+
+                Assert.IsNotNull(labelResult);
+                Assert.IsNotNull(pathResult);
+                Assert.AreEqual(termId, labelResult.Single().TermGuid);
+                Assert.AreEqual(termId, pathResult.Single().TermGuid);
+            }
+            finally
+            {
+                CacheManager.Instance.ClearAllCaches();
+            }
+        }
+
+        [TestMethod]
+        public void TermMappingTransformatorMapsPlainLabelsCaseInsensitive()
+        {
+            var sourceTermId = Guid.NewGuid();
+            var targetTermId = Guid.NewGuid();
+
+            var result = TransformTermWithMapping(
+                "classic page,modern page",
+                new TermData
+                {
+                    TermGuid = sourceTermId,
+                    TermLabel = "Classic Page",
+                    TermPath = "PnP|Source|Classic Page",
+                    IsSourceTerm = true
+                },
+                new TermData
+                {
+                    TermGuid = targetTermId,
+                    TermLabel = "Modern Page",
+                    TermPath = "PnP|Target|Modern Page"
+                },
+                new TermData
+                {
+                    TermGuid = sourceTermId,
+                    TermLabel = "CLASSIC PAGE"
+                });
+
+            Assert.IsTrue(result.IsTermResolved);
+            Assert.AreEqual(targetTermId, result.TermGuid);
+            Assert.AreEqual("Modern Page", result.TermLabel);
+        }
+
+        [TestMethod]
+        public void TermMappingTransformatorMapsTermPathsCaseInsensitive()
+        {
+            var sourceTermId = Guid.NewGuid();
+            var targetTermId = Guid.NewGuid();
+
+            var result = TransformTermWithMapping(
+                "pnp|source|classic page,pnp|target|modern page",
+                new TermData
+                {
+                    TermGuid = sourceTermId,
+                    TermLabel = "Classic Page",
+                    TermPath = "PnP|Source|Classic Page",
+                    IsSourceTerm = true
+                },
+                new TermData
+                {
+                    TermGuid = targetTermId,
+                    TermLabel = "Modern Page",
+                    TermPath = "PnP|Target|Modern Page"
+                },
+                new TermData
+                {
+                    TermGuid = sourceTermId,
+                    TermLabel = "Classic Page"
+                });
+
+            Assert.IsTrue(result.IsTermResolved);
+            Assert.AreEqual(targetTermId, result.TermGuid);
+            Assert.AreEqual("Modern Page", result.TermLabel);
         }
 
         [TestMethod]
@@ -646,6 +741,45 @@ namespace PnP.Framework.Modernization.Tests.Transform.Mapping
                 Assert.IsTrue(results != default);
                 Assert.IsTrue(results.Count > 0);
             }
+        }
+
+        private static TermData TransformTermWithMapping(string mapping, TermData sourceTerm, TermData targetTerm, TermData inputTerm)
+        {
+            var mappingFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"{Guid.NewGuid()}.csv");
+
+            try
+            {
+                CacheManager.Instance.ClearAllCaches();
+                SeedTermTransformatorCache(sourceTerm, targetTerm);
+                System.IO.File.WriteAllText(mappingFile, mapping);
+
+                var transformationInformation = new PublishingPageTransformationInformation
+                {
+                    TermMappingFile = mappingFile,
+                    SkipTermStoreMapping = true
+                };
+
+                var termTransformator = new TermTransformator(transformationInformation, null, null);
+                return termTransformator.Transform(inputTerm);
+            }
+            finally
+            {
+                if (System.IO.File.Exists(mappingFile))
+                {
+                    System.IO.File.Delete(mappingFile);
+                }
+
+                CacheManager.Instance.ClearAllCaches();
+            }
+        }
+
+        private static void SeedTermTransformatorCache(params TermData[] terms)
+        {
+            var termCache = terms.ToDictionary(t => t.TermGuid);
+            CacheManager.Instance.Store.Set(
+                CacheManager.Instance.StoreOptions.GetKey("keyTermTransformatorCache"),
+                termCache,
+                CacheManager.Instance.StoreOptions.EntryOptions);
         }
 
     }

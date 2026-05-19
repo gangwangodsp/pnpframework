@@ -153,66 +153,17 @@ namespace PnP.Framework.Modernization.Transform
                 //Check Source Mappings
                 foreach (var mapping in termMappings)
                 {
-
-                    // Simple Check, if the delimiter is | lets check for that
-                    if (mapping.SourceTerm.Contains("|"))
+                    if (IsSourceTermMappingMatch(mapping, inputSourceTerm, resolvedInputMapping))
                     {
-                        //Term Path
-                        // If found validate against the term cache
-                        if (resolvedInputMapping.TermPath == mapping.SourceTerm)
+                        var resolvedTargetMapping = ResolveMappingTarget(mapping);
+                        if (resolvedTargetMapping != default)
                         {
-                            var resolvedTargetMapping = ResolveTermInCache(this._targetContext, mapping.TargetTerm);
-                            if (resolvedTargetMapping != default)
-                            {
-                                return resolvedTargetMapping;
-                            }
-                            else
-                            {
-                                //Log Failure in resolving to target mapping
-                                LogWarning(string.Format(LogStrings.Warning_TermMappingFailedResolveTarget, mapping.TargetTerm), LogStrings.Heading_TermMapping);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        //Guid
-                        if (Guid.TryParse(mapping.SourceTerm, out Guid mappingSourceTermId))
-                        {
-                            //Found 
-                            if (resolvedInputMapping.TermGuid == mappingSourceTermId)
-                            {
-                                if (Guid.TryParse(mapping.TargetTerm, out Guid mappingTargetTermId))
-                                {
-                                    var resolvedTargetMapping = ResolveTermInCache(this._targetContext, mappingTargetTermId);
-                                    if (resolvedTargetMapping != default)
-                                    {
-                                        return resolvedTargetMapping;
-                                    }
-                                    else
-                                    {
-                                        //Log Failure in resolving to target mapping
-                                        LogWarning(string.Format(LogStrings.Warning_TermMappingFailedResolveTarget, mapping.TargetTerm), LogStrings.Heading_TermMapping);
-                                    }
-                                }
-                                else
-                                {
-                                    var resolvedTargetMapping = ResolveTermInCache(this._targetContext, mapping.TargetTerm);
-                                    if (resolvedTargetMapping != default)
-                                    {
-                                        return resolvedTargetMapping;
-                                    }
-                                    else
-                                    {
-                                        //Log Failure in resolving to target mapping
-                                        LogWarning(string.Format(LogStrings.Warning_TermMappingFailedResolveTarget, mapping.TargetTerm), LogStrings.Heading_TermMapping);
-                                    }
-                                }
-                            }
+                            return resolvedTargetMapping;
                         }
                         else
                         {
-                            // Failure in parsing the Term ID
-
+                            //Log Failure in resolving to target mapping
+                            LogWarning(string.Format(LogStrings.Warning_TermMappingFailedResolveTarget, mapping.TargetTerm), LogStrings.Heading_TermMapping);
                         }
                     }
                 }
@@ -223,6 +174,48 @@ namespace PnP.Framework.Modernization.Transform
 
 
             return inputSourceTerm; //Pass-Through
+        }
+
+        private bool IsSourceTermMappingMatch(TermMapping mapping, TermData inputSourceTerm, TermData resolvedInputMapping)
+        {
+            if (Guid.TryParse(mapping.SourceTerm, out Guid mappingSourceTermId))
+            {
+                return inputSourceTerm.TermGuid == mappingSourceTermId ||
+                       (resolvedInputMapping != default && resolvedInputMapping.TermGuid == mappingSourceTermId);
+            }
+
+            if (mapping.SourceTerm.Contains(TermNodeDelimiter))
+            {
+                return resolvedInputMapping != default &&
+                       string.Equals(resolvedInputMapping.TermPath, mapping.SourceTerm, StringComparison.InvariantCultureIgnoreCase);
+            }
+
+            return string.Equals(inputSourceTerm.TermLabel, mapping.SourceTerm, StringComparison.InvariantCultureIgnoreCase) ||
+                   (resolvedInputMapping != default &&
+                    string.Equals(resolvedInputMapping.TermLabel, mapping.SourceTerm, StringComparison.InvariantCultureIgnoreCase));
+        }
+
+        private TermData ResolveMappingTarget(TermMapping mapping)
+        {
+            if (Guid.TryParse(mapping.TargetTerm, out Guid mappingTargetTermId))
+            {
+                return ResolveTermInCache(this._targetContext, mappingTargetTermId);
+            }
+
+            return ResolveTermTextInCache(this._targetContext, mapping.TargetTerm);
+        }
+
+        private TermData ResolveTermTextInCache(ClientContext context, string termText)
+        {
+            var result = CacheManager.Instance.GetTransformTermCacheTermByName(context, termLabel: termText, termPath: termText);
+            if (result != default && result.Any())
+            {
+                var cachedTerm = result.First();
+                cachedTerm.IsTermResolved = true;
+                return cachedTerm;
+            }
+
+            return default;
         }
 
         /// <summary>
